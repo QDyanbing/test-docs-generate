@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Docs Generate"
+  short_description: "Sync Markdown coverage reports and YAML scenarios for E2E tests"
+  default_prompt: "Use $test-docs-generate to map existing E2E coverage and gaps in paired Markdown and YAML files for each module."

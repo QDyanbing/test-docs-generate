@@ -1,0 +1,64 @@
+module: 标签管理
+fixture: e2e/fixtures.ts
+setup: 每条用例使用独立的已登录页面。标签 A 和 B 使用本轮唯一的名称，两个名称互不包含。
+cleanup: createTag 自动登记清理。页面新增成功后用 registerCreatedName 登记本轮名称，由 teardown 按标识回收。
+cases:
+  - id: TAG-001
+    feature: 新增标签
+    title: 新增时保留默认颜色
+    status: covered
+    tests:
+      - 'e2e/tag/tag-set.spec.ts#新增标签 › 只填名称时保存默认颜色'
+    given: 当前账号有新增权限，名称 A 尚未使用。
+    when:
+      - 进入标签管理，点击「新增标签」。
+      - 填写名称 A，保留默认颜色，点击「保存」。
+    then:
+      - 页面提示「新增成功」。
+      - 新增抽屉关闭。
+    verify:
+      - 刷新页面并搜索 A，名称完全匹配的记录只有一条。
+      - 打开该记录的详情，名称为 A，颜色为蓝色。
+
+  - id: TAG-002
+    feature: 新增标签
+    title: 重名新增被拒，原标签颜色不变
+    status: partial
+    tests:
+      - 'e2e/tag/tag-set.spec.ts#新增标签 › 重名时保留输入'
+    reuse: 通过 e2e/tag/data.ts 的 createTag 准备原记录。
+    given: 已有蓝色标签 A。
+    when:
+      - 点击「新增标签」，输入同名的 A。
+      - 将颜色改为灰色，点击「保存」。
+    then: 页面提示名称已存在，抽屉保留 A 和灰色。
+    gap:
+      - 关闭抽屉，刷新后搜索 A，名称完全匹配的记录只有一条。
+      - 打开原标签详情，确认颜色仍为蓝色。
+
+  - id: TAG-003
+    feature: 编辑标签
+    title: 取消改名后保留旧名称
+    status: pending
+    tests: []
+    target: e2e/tag/tag-set.spec.ts
+    reuse: 复用 e2e/tag/data.ts 的 createTag 和目标文件中的 openModify。
+    given: 已有蓝色标签 A，记录其编号。名称 B 尚未使用。
+    when:
+      - 在标签管理中找到 A，点击「编辑」。
+      - 将名称改成 B，点击「取消」。
+    then: 抽屉关闭，原编号所在行仍显示 A。
+    verify:
+      - 刷新后按编号重新打开编辑抽屉，名称仍为 A，颜色仍为蓝色。
+      - 搜索 B，找不到名称完全匹配的记录。
+
+  - id: TAG-004
+    feature: 删除标签
+    title: 只读账号不可删除标签
+    status: skipped
+    tests:
+      - 'e2e/tag/access.spec.ts#只读权限 › 禁止删除'
+    reason: 只读账号的准备流程暂不可用。
+    given: 已用只读账号登录，且存在标签 A。
+    when: 在标签管理中搜索 A，定位名称完全匹配的记录。
+    then: 该行的「删除」按钮禁用。
