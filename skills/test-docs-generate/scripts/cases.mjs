@@ -11,14 +11,17 @@ const pathOf = (file) => relative(process.cwd(), resolve(file)).split(sep).join(
 const output = (value) => console.log(JSON.stringify(value));
 const states = Object.keys(statusNames);
 
-function filesIn(input) {
+function filesIn(input, pattern) {
   if (!statSync(input).isDirectory()) return [pathOf(input)];
   return readdirSync(input, { withFileTypes: true }).flatMap((entry) => {
     const path = resolve(input, entry.name);
-    if (entry.isDirectory() && !['node_modules', '.git'].includes(entry.name)) return filesIn(path);
-    return entry.isFile() && /\.(spec|test)\.[cm]?[jt]sx?$/.test(entry.name) ? [pathOf(path)] : [];
+    if (entry.isDirectory() && !['node_modules', '.git'].includes(entry.name))
+      return filesIn(path, pattern);
+    return entry.isFile() && pattern.test(entry.name) ? [pathOf(path)] : [];
   });
 }
+
+const specsIn = (input) => filesIn(input, /\.(spec|test)\.[cm]?[jt]sx?$/);
 
 function scan(files) {
   const ts = project('typescript');
@@ -26,14 +29,24 @@ function scan(files) {
   for (const file of [...new Set(files)].sort()) {
     const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
     if (source.parseDiagnostics.length) throw new Error('无法解析 ' + file);
-    function visit(node, groups = [], skipped = false) {
-      const walk = (child) => visit(child, groups, skipped);
+    function hasRuntimeSkip(node) {
+      if (ts.isCallExpression(node) && /^test\.(skip|fixme)$/.test(node.expression.getText(source)))
+        return true;
+      return ts.forEachChild(node, hasRuntimeSkip);
+    }
+    function visit(node, groups = [], skipped = false, parameterized = false) {
+      const walk = (child) => visit(child, groups, skipped, parameterized);
       if (!ts.isCallExpression(node)) return ts.forEachChild(node, walk);
-      const method = node.expression.getText(source);
-      const group = /^test\.describe(?:\.(?:serial|parallel))?(?:\.(?:only|skip|fixme))?$/.test(
-        method,
-      );
-      const test = /^test(?:\.(?:only|skip|fixme|fail))?$/.test(method);
+      // Treat each table or loop as one declaration. Never evaluate the input data.
+      const callee = node.expression;
+      const each =
+        ts.isCallExpression(callee) &&
+        ts.isPropertyAccessExpression(callee.expression) &&
+        callee.expression.name.text === 'each';
+      const method = (each ? callee.expression.expression : callee).getText(source);
+      const group =
+        /^(?:test\.)?describe(?:\.(?:serial|parallel))?(?:\.(?:only|skip|fixme))?$/.test(method);
+      const test = /^(?:test|it)(?:\.(?:only|skip|fixme|fail))?$/.test(method);
       if (!group && !test) return ts.forEachChild(node, walk);
       const title = node.arguments[0];
       const callback = node.arguments.at(-1);
@@ -45,15 +58,20 @@ function scan(files) {
         title &&
         (ts.isArrowFunction(title) || ts.isFunctionExpression(title))
       ) {
-        return visit(title, groups, disabled);
+        return visit(title, groups, disabled, parameterized);
       }
-      if (!title || !ts.isStringLiteralLike(title) || node.arguments.length < 2) {
+      const template = title && ts.isTemplateExpression(title);
+      if (!title || (!template && !ts.isStringLiteralLike(title)) || node.arguments.length < 2) {
         console.error('需人工核对动态标题或条件修饰符 ' + file + ':' + line);
         return;
       }
-      const names = [...groups, title.text];
-      if (group) return visit(callback, names, disabled);
-      records.push({ ref: file + '#' + names.join(' › '), line, skipped: disabled });
+      const names = [...groups, template ? title.getText(source).slice(1, -1) : title.text];
+      const variants = parameterized || template || each;
+      if (group) return visit(callback, names, disabled, variants);
+      const record = { ref: file + '#' + names.join(' › '), line, skipped: disabled };
+      if (variants) record.parameterized = true;
+      if (hasRuntimeSkip(callback)) record.runtimeSkip = true;
+      records.push(record);
     }
     visit(source);
   }
@@ -125,40 +143,69 @@ function load(file) {
   return doc;
 }
 
-function check(doc, scope) {
-  const files = new Set(scope.flatMap(filesIn));
-  const refs = new Set(doc.cases.flatMap((item) => item.tests));
+function check(input, scope) {
+  const directory = statSync(input).isDirectory();
+  const sources = filesIn(input, /\.ya?ml$/i).sort();
+  if (!sources.length) throw new Error(input + ' 下没有 YAML 用例');
+  const docs = sources.map((file) => {
+    try {
+      return { file, doc: load(file) };
+    } catch (error) {
+      throw new Error(file + ' ' + error.message);
+    }
+  });
+  const files = new Set(scope.flatMap(specsIn));
+  const cases = docs.flatMap(({ doc }) => doc.cases);
+  const refs = new Set(cases.flatMap((item) => item.tests));
   const paths = [...refs].map((ref) => ref.split('#')[0]);
   const tests = scan([...files, ...paths.filter((path) => existsSync(path))]);
+  const byRef = new Map();
+  for (const test of tests) {
+    if (!byRef.has(test.ref)) byRef.set(test.ref, []);
+    byRef.get(test.ref).push(test);
+  }
   const issues = [];
-  for (const item of doc.cases) {
-    const matched = [];
-    for (const ref of item.tests) {
-      const found = tests.filter((test) => test.ref === ref);
-      if (found.length !== 1) issues.push({ id: item.id, ref, matches: found.length });
-      else matched.push(found[0]);
+  const ids = new Map();
+  for (const { file, doc } of docs) {
+    if (directory) {
+      try {
+        render(file, doc, true);
+      } catch (error) {
+        issues.push({ file, message: error.message });
+      }
     }
-    if (!matched.length || item.status === 'review') continue;
-    const allSkipped = matched.every((test) => test.skipped);
-    if ((item.status === 'skipped') !== allSkipped) {
-      issues.push({ id: item.id, status: item.status, allSkipped });
+    for (const { id, status, tests: links } of doc.cases) {
+      if (ids.has(id)) issues.push({ file, id, duplicateOf: ids.get(id) });
+      ids.set(id, file);
+      const matched = [];
+      for (const ref of links) {
+        const found = byRef.get(ref) || [];
+        if (found.length !== 1) issues.push({ file, id, ref, matches: found.length });
+        else matched.push(found[0]);
+      }
+      if (!matched.length || matched.length !== links.length || status === 'review') continue;
+      const allSkipped = matched.every((test) => test.skipped);
+      if ((status === 'skipped') !== allSkipped) issues.push({ file, id, status, allSkipped });
     }
   }
   const unmapped = tests.filter((test) => files.has(test.ref.split('#')[0]) && !refs.has(test.ref));
-  output({ module: doc.module, cases: doc.cases.length, references: refs.size, issues, unmapped });
+  const manual = tests.filter((t) => refs.has(t.ref) && (t.parameterized || t.runtimeSkip));
+  const summary = directory ? { modules: docs.length } : { module: docs[0].doc.module };
+  output({ ...summary, cases: cases.length, references: refs.size, issues, unmapped, manual });
   if (issues.length || unmapped.length) process.exitCode = 1;
 }
 
 function main([command, file, ...args]) {
   if (command === 'scan') {
-    scan([file || 'e2e', ...args].flatMap(filesIn)).forEach(output);
+    scan([file || 'e2e', ...args].flatMap(specsIn)).forEach(output);
     return;
   }
   if (!['list', 'show', 'check', 'render'].includes(command) || !file) {
     throw new Error(
-      'cases.mjs scan [spec...] | list <yaml> | show <yaml> <id> | check <yaml> [spec...] | render <yaml> [--check]',
+      'cases.mjs scan [spec...] | list <yaml> | show <yaml> <id> | check <yaml|dir> [spec...] | render <yaml> [--check]',
     );
   }
+  if (command === 'check') return check(file, args);
   const doc = load(file);
   if (command === 'render') {
     if (args.length > 1 || (args.length && args[0] !== '--check')) {
@@ -166,7 +213,6 @@ function main([command, file, ...args]) {
     }
     return output(render(file, doc, args[0] === '--check'));
   }
-  if (command === 'check') return check(doc, args);
   const { cases, ...context } = doc;
   if (command === 'show') {
     const item = cases.find(({ id }) => id === args[0]);

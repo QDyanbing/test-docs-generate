@@ -21,11 +21,17 @@ node "$tool" scan e2e
 node "$tool" list docs/tests/标签管理.yaml
 node "$tool" show docs/tests/标签管理.yaml TAG-003
 node "$tool" check docs/tests/标签管理.yaml e2e/tag
+node "$tool" check docs/tests
+node "$tool" check docs/tests e2e
 ```
 
 - `scan` 使用 TypeScript 语法树读取一个或多个目录或文件，默认扫描 `e2e`。每行输出一条声明的 `ref`、行号和静态跳过标记。复制 `ref` 到 `tests`，用行号定位断言。
 - `list` 输出各状态场景数、去重定位数及每个场景的 ID、标题、状态和缺口。
 - `show` 只返回指定场景和模块公共设置。写代码时还需对照目标文件和相关 helper。
-- `check` 校验文档字段、测试定位和静态跳过标记。附加目录或文件时，另列出该范围内没有关联的测试声明。混合多个模块的 spec 应先按业务判断归属。出现错误或未关联项时退出码为 1，脚本不修改文件。
+- `check 文件` 校验 YAML 字段、测试定位和静态跳过标记。同名 Markdown 用 `render --check` 单独核对。
+- `check 目录` 递归检查该目录内的 `.yaml` 和 `.yml`，包括已有的 `unit/` 和 `scripts/`。同时核对每份 Markdown 和跨文件重复 ID。多个场景引用同一声明时只计一次。
+- 附加测试目录或文件时，`unmapped` 列出该范围内未关联的声明。跨模块共享 spec 时，用整个用例目录核对归属。未指定测试范围时只查已有引用。
 
-`scan` 和 `check` 使用目标项目的 `typescript` 包，识别常规 `test()`、`test.describe()`、`test.skip()` 和 `test.fixme()` 等字面量声明。动态标题、循环展开、别名、运行时跳过、项目过滤和实际断言均需另读源码核实。静态检查通过只表示所检查的定位一致。
+`scan` 和 `check` 使用目标项目的 `typescript` 包，识别 `test`、`it`、`describe`、`test.describe` 及常用修饰符。标题模板和 `.each(...)` 按源码中的一条声明记录，保留 `${status}`、`%i` 等占位符。静态跳过标为 `skipped`，测试体中调用 `test.skip` 或 `test.fixme` 时标为 `runtimeSkip`。
+
+`check` 不改文件。`issues` 或 `unmapped` 非空时退出码为 1。`manual` 单列已关联的参数化声明和运行时跳过条件，单独出现不报错。另读源码核对参数组合、别名、条件分支、项目过滤和实际断言。无法解析的动态标题会在标准错误中提示。
