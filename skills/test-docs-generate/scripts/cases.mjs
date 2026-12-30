@@ -106,10 +106,14 @@ const isSteps = (v) => isText(v) || (Array.isArray(v) && v.length > 0 && v.every
 function load(file) {
   const doc = parseYaml(read(file));
   if (!isText(doc?.module) || !Array.isArray(doc.cases)) throw new Error('缺少 module 或 cases');
+  if (doc.tableOnly !== undefined && typeof doc.tableOnly !== 'boolean')
+    throw new Error('tableOnly 需要布尔值');
   if (doc.setup !== undefined && !isSteps(doc.setup))
     throw new Error('setup 需要文本或非空文本列表');
   const ids = new Set();
   for (const item of doc.cases) {
+    if (item.status === undefined) item.status = item.target === undefined ? 'covered' : 'pending';
+    if (item.status === 'pending' && item.tests === undefined) item.tests = [];
     const { id, status, tests } = item;
     const fail = (message) => {
       throw new Error((id || '未知 ID') + ' ' + message);

@@ -34,6 +34,10 @@ function block(label, value, numbered = false) {
 }
 
 function markdown(doc, filename) {
+  if (doc.tableOnly) {
+    const rows = doc.cases.map(({ id, title }) => '| ' + text(id) + ' | ' + text(title) + ' |');
+    return ['| 编号 | 场景 |', '| --- | --- |', ...rows].join('\n') + '\n';
+  }
   const counts = Object.entries(statusNames).flatMap(([state, name]) => {
     const n = doc.cases.filter((c) => c.status === state).length;
     return n ? [name + ' ' + n] : [];
@@ -75,14 +79,14 @@ function markdown(doc, filename) {
       encodeURIComponent(filename) +
       ')。',
   );
-  const body = parts.filter(Boolean).join('\n\n') + '\n';
-  return body + '\n<!-- test-docs-generate ' + hash(body) + ' -->\n';
+  return parts.filter(Boolean).join('\n\n') + '\n';
 }
 
 export function render(file, doc, checkOnly) {
   if (!/^\.ya?ml$/i.test(extname(file))) throw new Error('输入文件需要 .yaml 或 .yml 扩展名');
   const path = file.slice(0, -extname(file).length) + '.md';
-  const next = markdown(doc, basename(file));
+  const body = markdown(doc, basename(file));
+  const next = body + '\n<!-- test-docs-generate ' + hash(body) + ' -->\n';
   const previous = existsSync(path) ? readFileSync(path, 'utf8').replaceAll('\r\n', '\n') : null;
   if (previous === next) return { path, updated: false };
   if (checkOnly) throw new Error(path + ' 缺失或与 YAML 不同步');

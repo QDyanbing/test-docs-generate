@@ -1,17 +1,21 @@
 # test-docs-generate
 
-按业务模块维护 E2E 用例。每个模块包含全部场景，默认输出两种格式，共用场景编号。
+按业务模块设计和维护 E2E 用例。直接询问用例时，回答用一张「序号、测试内容、断言」表，每个场景一行。生成文档时，每个模块共用一份 YAML 和一张 Markdown 场景表。
 
 | 格式 | 默认路径 | 用途 |
 | --- | --- | --- |
-| [Markdown 示例](skills/test-docs-generate/references/标签管理.md) | `docs/tests/标签管理.md` | 查看覆盖情况，按编号跳转到操作、预期和待补断言 |
-| [YAML 示例](skills/test-docs-generate/references/标签管理.yaml) | `docs/tests/标签管理.yaml` | 按 ID 读取场景，定位已有测试，生成或补齐 E2E 代码 |
+| [Markdown 示例](skills/test-docs-generate/references/标签管理.md) | `docs/tests/标签管理.md` | 只列编号和场景，方便浏览 |
+| [YAML 示例](skills/test-docs-generate/references/标签管理.yaml) | `docs/tests/标签管理.yaml` | 按编号读取操作、断言和复查方式，定位或补齐 E2E 代码 |
 
-更新时只需维护 YAML。技能会重新生成 Markdown 并检查两份内容是否一致。覆盖状态反映测试代码里已有的断言，运行结果单独报告。
+设计新增表单时，依次考虑必填校验、最小新增、完整新增、重名、弹窗重置、超长校验和极限长度，再补业务特例。只选适用场景，同类字段合并验证。新建或整体重排的一组用例从 `0001` 连续编号，日常同步保留原编号。
+
+更新时只维护 YAML。新文档设置 `tableOnly: true`。已核实覆盖的场景用 `tests` 关联测试，待实现的场景用 `target` 指定文件。仅部分覆盖、跳过或待核对时显式写 `status`。运行结果单独报告。
 
 可一次检查整个 `docs/tests` 目录，找出两种格式不同步、编号重复或测试已改名的场景。参数化标题和运行时跳过条件单列核对。已有的单元和脚本测试可一起检查，覆盖情况分别统计。
 
 ## 使用
+
+> 用 `$test-docs-generate` 给我评估任务新增的用例和断言。
 
 > 用 `$test-docs-generate` 同步角色管理的 E2E，结合需求找出缺失的场景和断言，生成 Markdown 和 YAML。
 
@@ -21,7 +25,7 @@
 
 > 用 `$test-docs-generate` 新增场景「取消改名后保留旧名称」，先记录用例。
 
-> 用 `$test-docs-generate` 把 TAG-003 转成 Playwright 测试，复用现有 helper，并同步用例状态。
+> 用 `$test-docs-generate` 把 TAG-0008 转成 Playwright 测试，复用现有 helper，并同步用例。
 
 ## 本地安装
 
