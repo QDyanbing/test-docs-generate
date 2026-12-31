@@ -10,7 +10,8 @@ node "$tool" render docs/tests/标签管理.yaml
 node "$tool" render docs/tests/标签管理.yaml --check
 ```
 
-- 省略 YAML 顶层的 `tableOnly` 即可生成详细版。新建文档或需要展示断言时默认用详细版。仅需「编号、场景」两列时设置 `tableOnly: true`。
+- 省略 YAML 顶层的 `tableOnly` 即可生成详细版。新建文档或需要展示操作步骤、断言时默认用详细版。仅需「编号、场景」两列时设置 `tableOnly: true`。
+- `when` 按执行顺序写成 YAML 列表，每个动作单列一项，只有一步也用列表。详细版在「操作步骤」下自动编号。脚本仍可读取旧版单句，但会将整句显示为一步。
 - `then`、`verify` 和 `gap` 分别渲染为「预期结果」「结果复查」「还需验证」。有多条时逐条写成 YAML 列表。脚本会按列表分行，不会自动拆分一句话里的多个预期。
 - `render` 校验 YAML，在同一目录生成同名 Markdown。内容一致时不重复写入。保留末尾的校验标记，用于识别手工修改。手写文件或手动改过的生成稿会被保留，先核对差异并保留用户修改。
 - `render --check` 只读比对。Markdown 缺失或内容不同会返回非零退出码。可在提交前或 CI 中使用。
