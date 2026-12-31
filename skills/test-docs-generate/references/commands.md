@@ -10,7 +10,8 @@ node "$tool" render docs/tests/标签管理.yaml
 node "$tool" render docs/tests/标签管理.yaml --check
 ```
 
-- 新文档在 YAML 顶层写 `tableOnly: true`，Markdown 仅按原顺序显示「编号、场景」两列。旧文档未设置该字段时仍生成详细版。
+- 省略 YAML 顶层的 `tableOnly` 即可生成详细版。新建文档或需要展示断言时默认用详细版。仅需「编号、场景」两列时设置 `tableOnly: true`。
+- `then`、`verify` 和 `gap` 分别渲染为「预期结果」「结果复查」「还需验证」。有多条时逐条写成 YAML 列表。脚本会按列表分行，不会自动拆分一句话里的多个预期。
 - `render` 校验 YAML，在同一目录生成同名 Markdown。内容一致时不重复写入。保留末尾的校验标记，用于识别手工修改。手写文件或手动改过的生成稿会被保留，先核对差异并保留用户修改。
 - `render --check` 只读比对。Markdown 缺失或内容不同会返回非零退出码。可在提交前或 CI 中使用。
 - 读取 YAML 优先使用目标项目已安装的 Node.js `yaml` 包，没有时尝试 Ruby 标准库的安全解析器。编号、数字形式的输入值和易被解析成布尔值的文本使用引号。

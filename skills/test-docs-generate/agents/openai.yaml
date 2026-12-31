@@ -1,4 +1,4 @@
 interface:
   display_name: "Test Docs Generate"
-  short_description: "设计精简的 E2E 用例，维护 Markdown 场景表和 YAML 断言"
-  default_prompt: "使用 $test-docs-generate 设计 E2E 用例，逐条写明测试内容和断言，同步 Markdown 场景表与 YAML 用例。"
+  short_description: "优化 E2E 测试文档的场景标题，逐条列出预期和复查结果"
+  default_prompt: "使用 $test-docs-generate 整理 E2E 测试文档，标题写清操作和结果，每个预期单列一条断言，同步 Markdown 和 YAML。"
