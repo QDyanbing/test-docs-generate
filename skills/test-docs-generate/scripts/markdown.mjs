@@ -2,14 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 
-export const statusNames = {
-  covered: '已覆盖',
-  partial: '部分覆盖',
-  pending: '待实现',
-  skipped: '已跳过',
-  review: '待核对',
-};
-
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const lines = (value) => (Array.isArray(value) ? value : [value]);
 const anchor = (id) => 'case-' + (/^[A-Za-z0-9_-]+$/.test(id) ? id : hash(id).slice(0, 16));
@@ -34,28 +26,23 @@ function block(label, value, numbered = false) {
 }
 
 function markdown(doc, filename) {
-  if (doc.tableOnly) {
-    const rows = doc.cases.map(({ id, title }) => '| ' + text(id) + ' | ' + text(title) + ' |');
-    return ['| 编号 | 场景 |', '| --- | --- |', ...rows].join('\n') + '\n';
-  }
-  const counts = Object.entries(statusNames).flatMap(([state, name]) => {
-    const n = doc.cases.filter((c) => c.status === state).length;
-    return n ? [name + ' ' + n] : [];
+  const rows = doc.cases.map(({ id, title }) => {
+    const label = doc.tableOnly ? text(id) : '[' + text(id) + '](#' + anchor(id) + ')';
+    return '| ' + label + ' | ' + text(title) + ' |';
   });
-  const summary = ['**' + doc.cases.length + ' 个场景**', ...counts].join(' · ');
-  const index = ['| 编号 | 场景 | 覆盖状态 |', '| --- | --- | --- |'];
+  const index = ['| 编号 | 场景 |', '| --- | --- |', ...rows].join('\n');
+  if (doc.tableOnly) return index + '\n';
+
   const groups = new Map();
   for (const item of doc.cases) {
-    const link = '[' + text(item.id) + '](#' + anchor(item.id) + ')';
-    index.push('| ' + link + ' | ' + text(item.title) + ' | ' + statusNames[item.status] + ' |');
     const feature = item.feature || '场景详情';
     if (!groups.has(feature)) groups.set(feature, []);
     groups.get(feature).push(item);
   }
   const parts = [
     '# ' + text(doc.module) + '测试用例',
-    summary,
-    index.join('\n'),
+    '**' + doc.cases.length + ' 个场景**',
+    index,
     block('公共前置条件', doc.setup),
   ];
   for (const [feature, cases] of groups) {
@@ -63,22 +50,15 @@ function markdown(doc, filename) {
     for (const item of cases) {
       parts.push(
         '<a id="' + anchor(item.id) + '"></a>',
-        '### ' + text(item.id) + '　' + text(item.title) + '（' + statusNames[item.status] + '）',
-        block(item.status === 'skipped' ? '跳过原因' : '待核对原因', item.reason),
+        '### ' + text(item.id) + '　' + text(item.title),
         block('前置条件', item.given),
         block('操作步骤', item.when, true),
         block('预期结果', item.then),
         block('结果复查', item.verify),
-        block('还需验证', item.gap),
       );
     }
   }
-  parts.push(
-    '---',
-    '覆盖状态根据测试代码中的断言统计。更新场景请编辑 [YAML 源文件](./' +
-      encodeURIComponent(filename) +
-      ')。',
-  );
+  parts.push('---', '更新场景请编辑 [YAML 源文件](./' + encodeURIComponent(filename) + ')。');
   return parts.filter(Boolean).join('\n\n') + '\n';
 }
 

@@ -60,7 +60,6 @@ cases:
   - id: TAG-0004
     feature: 新增标签
     title: 新增同名标签时提示名称已存在并保留本次输入
-    status: partial
     tests:
       - 'e2e/tag/tag-set.spec.ts#新增标签 › 重名时保留输入'
     reuse: 通过 e2e/tag/data.ts 的 createTag 准备原记录。
@@ -74,7 +73,7 @@ cases:
       - 页面提示「标签名称已存在」。
       - 弹窗中的名称仍为 A。
       - 弹窗中的颜色仍为灰色。
-    gap:
+    verify:
       - 关闭弹窗并刷新列表后搜索 A，名称完全匹配的记录只有 1 条。
       - 该标签的编号与原编号一致。
       - 该标签的颜色仍为蓝色。
@@ -159,10 +158,8 @@ cases:
   - id: TAG-0009
     feature: 删除标签
     title: 只读账号查看标签时无法点击「删除」
-    status: skipped
     tests:
       - 'e2e/tag/access.spec.ts#只读权限 › 禁止删除'
-    reason: 只读账号的准备流程暂不可用。
     given: 已用只读账号登录，且存在标签 A。
     when:
       - 进入标签管理页面。
@@ -173,15 +170,12 @@ cases:
   - id: TAG-0010
     feature: 选择标签
     title: 新增记录时只能选择已启用的标签
-    status: review
     tests:
       - 'e2e/tag/tag-select.spec.ts#新增记录 › 标签为${status}时的选项'
-    reason: 需求要求隐藏停用标签，现有测试断言它仍显示但不可选。
     given: 标签 A 已启用，标签 B 已停用。
     when:
       - 打开新增记录表单。
       - 展开标签下拉框。
     then:
       - 标签 A 可选。
-      - 标签 B 仍显示在下拉框中。
-      - 标签 B 不可选。
+      - 下拉框中不显示已停用的标签 B。

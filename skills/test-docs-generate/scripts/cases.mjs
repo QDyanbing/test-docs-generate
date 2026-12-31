@@ -2,14 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { relative, resolve, sep } from 'node:path';
-import { render, statusNames } from './markdown.mjs';
+import { render } from './markdown.mjs';
 
 // Resolve parsers from the target project. Never import its specs, fixtures or config.
 const project = createRequire(resolve('package.json'));
 const read = (file) => readFileSync(file, 'utf8');
 const pathOf = (file) => relative(process.cwd(), resolve(file)).split(sep).join('/');
 const output = (value) => console.log(JSON.stringify(value));
-const states = Object.keys(statusNames);
+const testRefs = (cases) => new Set(cases.flatMap(({ tests = [] }) => tests));
 
 function filesIn(input, pattern) {
   if (!statSync(input).isDirectory()) return [pathOf(input)];
@@ -24,6 +24,7 @@ function filesIn(input, pattern) {
 const specsIn = (input) => filesIn(input, /\.(spec|test)\.[cm]?[jt]sx?$/);
 
 function scan(files) {
+  if (!files.length) return [];
   const ts = project('typescript');
   const records = [];
   for (const file of [...new Set(files)].sort()) {
@@ -112,25 +113,20 @@ function load(file) {
     throw new Error('setup 需要文本或非空文本列表');
   const ids = new Set();
   for (const item of doc.cases) {
-    if (item.status === undefined) item.status = item.target === undefined ? 'covered' : 'pending';
-    if (item.status === 'pending' && item.tests === undefined) item.tests = [];
-    const { id, status, tests } = item;
+    const { id, target, tests = [] } = item;
     const fail = (message) => {
       throw new Error((id || '未知 ID') + ' ' + message);
     };
     if (ids.has(id)) fail('ID 重复');
     ids.add(id);
-    if (!states.includes(status)) fail('未知状态');
     const required = ['id', 'title'];
     if (item.feature !== undefined) required.push('feature');
-    if (status === 'pending') required.push('target');
-    if (status === 'skipped' || status === 'review') required.push('reason');
+    if (target !== undefined) required.push('target');
     for (const key of required) {
       if (!isText(item[key])) fail('缺少字符串字段 ' + key);
     }
     const steps = ['given', 'when', 'then'];
     if (item.verify !== undefined) steps.push('verify');
-    if (status === 'partial' || item.gap !== undefined) steps.push('gap');
     for (const key of steps) {
       if (!isSteps(item[key])) fail(key + ' 需要文本或非空文本列表');
     }
@@ -140,9 +136,8 @@ function load(file) {
     ) {
       fail('tests 必须是路径#标题数组');
     }
-    if (status === 'pending' && tests.length) fail('pending 不能关联已实现的测试');
-    if (!tests.length && !['pending', 'review'].includes(status)) fail('缺少测试定位');
-    if (status === 'covered' && item.gap) fail('仍有未解决的 gap');
+    if (target && tests.length) fail('已有 tests 定位时请移除 target');
+    if (!target && !tests.length) fail('需要用 tests 关联测试或用 target 指定目标文件');
   }
   return doc;
 }
@@ -160,7 +155,7 @@ function check(input, scope) {
   });
   const files = new Set(scope.flatMap(specsIn));
   const cases = docs.flatMap(({ doc }) => doc.cases);
-  const refs = new Set(cases.flatMap((item) => item.tests));
+  const refs = testRefs(cases);
   const paths = [...refs].map((ref) => ref.split('#')[0]);
   const tests = scan([...files, ...paths.filter((path) => existsSync(path))]);
   const byRef = new Map();
@@ -178,22 +173,19 @@ function check(input, scope) {
         issues.push({ file, message: error.message });
       }
     }
-    for (const { id, status, tests: links } of doc.cases) {
+    for (const { id, tests: links = [] } of doc.cases) {
       if (ids.has(id)) issues.push({ file, id, duplicateOf: ids.get(id) });
       ids.set(id, file);
-      const matched = [];
       for (const ref of links) {
         const found = byRef.get(ref) || [];
         if (found.length !== 1) issues.push({ file, id, ref, matches: found.length });
-        else matched.push(found[0]);
       }
-      if (!matched.length || matched.length !== links.length || status === 'review') continue;
-      const allSkipped = matched.every((test) => test.skipped);
-      if ((status === 'skipped') !== allSkipped) issues.push({ file, id, status, allSkipped });
     }
   }
   const unmapped = tests.filter((test) => files.has(test.ref.split('#')[0]) && !refs.has(test.ref));
-  const manual = tests.filter((t) => refs.has(t.ref) && (t.parameterized || t.runtimeSkip));
+  const manual = tests.filter(
+    (t) => refs.has(t.ref) && (t.skipped || t.parameterized || t.runtimeSkip),
+  );
   const summary = directory ? { modules: docs.length } : { module: docs[0].doc.module };
   output({ ...summary, cases: cases.length, references: refs.size, issues, unmapped, manual });
   if (issues.length || unmapped.length) process.exitCode = 1;
@@ -221,18 +213,16 @@ function main([command, file, ...args]) {
   if (command === 'show') {
     const item = cases.find(({ id }) => id === args[0]);
     if (!item) throw new Error('未找到场景 ' + args[0]);
-    output({ ...context, case: item });
+    const fields = [
+      'id', 'feature', 'title', 'tests', 'target', 'reuse',
+      'given', 'when', 'then', 'verify', 'cleanup',
+    ];
+    const scenario = Object.fromEntries(fields.map((key) => [key, item[key]]));
+    output({ ...context, case: scenario });
     return;
   }
-  const counts = Object.fromEntries(
-    states.map((state) => [state, cases.filter((c) => c.status === state).length]),
-  );
-  output({
-    module: context.module,
-    counts,
-    references: new Set(cases.flatMap((c) => c.tests)).size,
-  });
-  cases.forEach(({ id, title, status, gap, reason }) => output({ id, status, title, gap, reason }));
+  output({ module: context.module, cases: cases.length, references: testRefs(cases).size });
+  cases.forEach(({ id, title, tests, target }) => output({ id, title, tests, target }));
 }
 
 try {
